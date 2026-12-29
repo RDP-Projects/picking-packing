@@ -50,7 +50,7 @@ let renewed = 0;
 async function full<T>(ask: () => Promise<T>): Promise<T | null> {
   try { return await ask(); } catch (e) {
     if (!(e instanceof Denied)) throw e;
-    if (Date.now() - renewed < 6e5) return null;
+    if (Date.now() - renewed < 2e4) return null;
     renewed = Date.now(); token.until = 0;            // the scope may have been added after this token was made
     try { return await ask(); } catch (e2) { if (e2 instanceof Denied) return null; throw e2; }
   }
@@ -69,7 +69,7 @@ export async function orderStates(ids: string[]) {
 }
 export async function orderToPick(id: string) {
   const read = (more: string) => gql(`query($id:ID!){order(id:$id){${STATE} currentTotalPriceSet{shopMoney{amount}} lineItems(first:250){pageInfo{hasNextPage} nodes{id name sku currentQuantity unfulfilledQuantity requiresShipping isGiftCard ${more}}}}}`, { id });
-  const o = ((await full(() => read("variant{sku} image{url(transform:{maxWidth:160,maxHeight:160})}"))) ?? (await read(""))).order;
+  const all = await full(() => read("variant{sku} image{url(transform:{maxWidth:160,maxHeight:160})}")), o = (all ?? (await read(""))).order;
   if (o?.lineItems.pageInfo.hasNextPage) throw new Problem("This order has more than 250 products, so it can't be picked here.");
   const part = o?.displayFulfillmentStatus === "PARTIALLY_FULFILLED", items = [];
   for (const l of o?.lineItems.nodes ?? []) {
@@ -77,7 +77,7 @@ export async function orderToPick(id: string) {
     if (needed < 1 || l.isGiftCard || (!l.requiresShipping && /^tip$/i.test(l.name))) continue;
     items.push({ id: l.id as string, name: plain(l.name), sku: plain(l.variant ? l.variant.sku : l.sku), image: String(l.image?.url ?? ""), needed: needed as number });
   }
-  return { state: liveState(o), total: Number(o?.currentTotalPriceSet.shopMoney.amount ?? 0), items };
+  return { state: liveState(o), total: Number(o?.currentTotalPriceSet.shopMoney.amount ?? 0), items, denied: !all };   // denied: read_products is missing, so these are the old SKUs
 }
 // The product with this SKU, or null when Shopify has none. The name is empty when the app may not read products.
 export async function productBySku(sku: string): Promise<{ name: string } | null> {

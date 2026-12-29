@@ -16,7 +16,7 @@ async function sendScan(body: object) {
 }
 
 export default function Warehouse({ admin, q }: { admin: boolean; q: string }) {
-  const [tab, setTab] = useState("to_pick"), [lists, setLists] = useState<PickLists | null>(null), [notice, setNotice] = useState<Notice>(null), [order, setOrder] = useState<PickOrder | null>(null), [look, setLook] = useState<PickOrder | null>(null);
+  const [tab, setTab] = useState("to_pick"), [lists, setLists] = useState<PickLists | null>(null), [notice, setNotice] = useState<Notice>(null), [order, setOrder] = useState<PickOrder | null>(null), [denied, setDenied] = useState(false), [look, setLook] = useState<PickOrder | null>(null);
   const [sel, setSel] = useState<string[]>([]), leftBox = useRef<HTMLDialogElement>(null), [ask, askBox] = useAsk(), { busy, run } = useBusy();
   const fail = useCallback((e: unknown) => { setNotice({ text: errorText(e), kind: "bad" }); toTop(); }, []);
   const load = useCallback(() => api<PickLists>({ action: "pick_lists" }).then((l) => { setLists(l); setSel((s) => s.filter((id) => l.rows.some((r) => r.id === id && r.state === "packing"))); }, (e) => { setLists((l) => l ?? { rows: [], left: [], note: "" }); fail(e); }), [fail]);
@@ -43,14 +43,14 @@ export default function Warehouse({ admin, q }: { admin: boolean; q: string }) {
   });
   const see = (r: PickRow) => run(async () => { try { setLook((await api<{ order: PickOrder }>({ action: "pick_get", id: r.id })).order); setNotice(null); toTop(); } catch (e) { fail(e); } });
 
-  if (order) return <Picking order={order} setOrder={setOrder} done={(n) => { setOrder(null); setNotice(n); void load(); toTop(); }} />;
+  if (order) return <Picking order={order} setOrder={setOrder} denied={denied} setDenied={setDenied} done={(n) => { setOrder(null); setNotice(n); void load(); toTop(); }} />;
   if (look) return <><div className="row between"><h1>Order {look.no}</h1><button className="btn" onClick={() => setLook(null)}>Back to list</button></div><Msg n={notice} close={() => setNotice(null)} />
     <Items order={look} />{look.samples.length > 0 && <section className="goods" aria-label="Samples"><h2>Samples</h2><ul>{look.samples.map((s) => <li key={s.id} className="full"><span className="mark">{TICK}</span><div><strong>{s.name || "Sample"}</strong><small>{s.code}</small></div></li>)}</ul></section>}
     {look.state === "packing" && <div className="foot"><strong>Check the box, then finish packing</strong><div className="row"><button className="btn" disabled={busy} onClick={() => back(look)}>Send back to picking</button><button className="btn main" disabled={busy} onClick={() => pack([look])}>Finish packing</button></div></div>}{askBox}</>;
   return <><div className="row between"><h1>Pick and pack</h1><button className="btn" disabled={busy} onClick={() => run(load)}>Refresh</button></div>
     <Msg n={notice} close={() => setNotice(null)} />{lists?.note && <Msg n={{ text: lists.note, kind: "warn" }} />}
     <Tabs at={tab} set={go} list={[["to_pick", "Picking", of("to_pick").length], ["packing", "Packing", of("packing").length], ["fulfilment", "Packed", of("fulfilment").length]]} />
-    {tab === "to_pick" && <OpenOrder busy={busy} opened={(o) => { setNotice(null); setOrder(o); toTop(); }} rows={rows} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No orders are waiting to be picked."} />}
+    {tab === "to_pick" && <OpenOrder busy={busy} opened={(o, no) => { setNotice(null); setDenied(no); setOrder(o); toTop(); }} rows={rows} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No orders are waiting to be picked."} />}
     {tab === "packing" && <><p className="soft">Press and hold an order to select it. Tap an order to see what is inside.</p><Holding rows={rows} sel={sel} setSel={setSel} open={see} admin={admin} empty={!lists ? "Loading…" : words.length ? "No orders match." : "Nothing to pack yet. Orders come here when picking is finished."} />
       {chosen.length > 0 && <div className="foot"><strong>{many(chosen.length, "order")} selected</strong><div className="row"><button className="btn" onClick={() => setSel([])}>Clear</button><button className="btn main" disabled={busy} onClick={() => pack(chosen)}>Finish packing</button></div></div>}</>}
     {tab === "fulfilment" && <><p className="soft">Packed in the last 30 days, ready for fulfilment.</p><List rows={[...rows].reverse()} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No packed orders yet."} open={see} line={(r) => `${r.courier}. Packed ${at(r.packed_at!)}${admin && r.packed_by ? ` by ${r.packed_by}` : ""}`} /></>}
@@ -73,9 +73,9 @@ function Holding({ rows, sel, setSel, open, admin, empty }: { rows: PickRow[]; s
       onPointerMove={(e) => { if (Math.hypot(e.clientX - from.current[0], e.clientY - from.current[1]) > 10) stop(); }} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop} onClick={() => { stop(); if (held.current) { held.current = false; return; } if (sel.length) flip(r.id); else open(r); }}>
       <strong>{r.no}</strong><span>{r.courier}. {many(r.needed, "pack")}{r.samples > 0 && `, ${many(r.samples, "sample")}`}. Picked {r.picked_at && at(r.picked_at)}{admin && r.picked_by && ` by ${r.picked_by}`}</span></button></li>)}</ul>;
 }
-function OpenOrder({ opened, rows, empty, busy: off }: { opened: (o: PickOrder) => void; rows: PickRow[]; empty: string; busy: boolean }) {
+function OpenOrder({ opened, rows, empty, busy: off }: { opened: (o: PickOrder, denied: boolean) => void; rows: PickRow[]; empty: string; busy: boolean }) {
   const [cam, setCam] = useState(false), [pop, setPop] = useState<Shown | null>(null), { busy, run } = useBusy();
-  const open = (no: string) => { if (off || pop) return; void run(async () => { try { const r = await api<{ order: PickOrder }>({ action: "pick_open", no }); setCam(false); opened(r.order); } catch (e) { setPop({ good: false, title: "Order not opened", text: errorText(e) }); } }); };
+  const open = (no: string) => { if (off || pop) return; void run(async () => { try { const r = await api<{ order: PickOrder; denied: boolean }>({ action: "pick_open", no }); setCam(false); opened(r.order, r.denied); } catch (e) { setPop({ good: false, title: "Order not opened", text: errorText(e) }); } }); };
   useHandScanner(open);
   return <><section className="card start"><button className="btn main scanbtn" disabled={busy} onClick={() => setCam(true)}><CameraIcon />{busy ? "Opening…" : "Scan order barcode"}</button><TypeCode label="Or type the order ID" busy={busy} onCode={open} /></section>
     <List rows={rows} empty={empty} open={(r) => open(r.no)} line={(r) => `${r.courier}. ${r.by_hand ? "Booked manually" : "Printed"} ${at(r.ready_at)}`} />
@@ -84,16 +84,16 @@ function OpenOrder({ opened, rows, empty, busy: off }: { opened: (o: PickOrder) 
 function Items({ order, onScan }: { order: PickOrder; onScan?: (i: PickItem) => void }) {
   return <section className="goods" aria-label="Products"><ul>{order.items.map((i) => <li key={i.id} className={i.sku ? colour(i) : "none"}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    {i.image ? <img src={i.image} alt="" loading="lazy" /> : null}<div><strong>{i.name}</strong><small>{i.sku || "No SKU in Shopify"}</small></div>
+    {i.image ? <img src={i.image} alt="" loading="lazy" /> : null}<div><strong>{i.name}</strong><small>{i.sku || "No SKU"}</small></div>
     <span className="qty" aria-label={`${i.scanned} of ${i.needed} scanned`}>{i.scanned}/{i.needed}</span>
     {i.sku && i.scanned >= i.needed ? <span className="mark" title="Picked">{TICK}</span> : onScan && i.sku ? <button className="btn cambtn" aria-label={`Scan ${i.name}`} onClick={() => onScan(i)}><CameraIcon /></button> : null}</li>)}</ul></section>;
 }
 
-function Picking({ order, setOrder, done }: { order: PickOrder; setOrder: (o: PickOrder) => void; done: (n: Notice) => void }) {
+function Picking({ order, setOrder, denied, setDenied, done }: { order: PickOrder; setOrder: (o: PickOrder) => void; denied: boolean; setDenied: (v: boolean) => void; done: (n: Notice) => void }) {
   // cam: the product whose camera button was pressed, or "all" to keep scanning until everything is picked
   const [cam, setCam] = useState(""), [pop, setPop] = useState<Shown | null>(null), [bad, setBad] = useState<Notice>(null), [ask, askBox] = useAsk(), { busy, run } = useBusy();
   const ready = picked(order), more = left(order), total = order.items.reduce((n, i) => n + i.needed, 0), noSku = order.items.filter((i) => !i.sku), space = order.allowed - order.samples.length, one = order.items.find((i) => i.id === cam);
-  const fresh = async () => { try { setOrder((await api<{ order: PickOrder }>({ action: "pick_open", no: order.no })).order); } catch { /* the message is already on the screen */ } };
+  const fresh = async () => { try { const r = await api<{ order: PickOrder; denied: boolean }>({ action: "pick_open", no: order.no }); setOrder(r.order); setDenied(r.denied); } catch { /* the message is already on the screen */ } };
   const scan = (code: string) => { if (pop && !pop.good) return; void run(async () => {
     setBad(null);
     try {
@@ -102,7 +102,7 @@ function Picking({ order, setOrder, done }: { order: PickOrder; setOrder: (o: Pi
       const i = o?.items.find((x) => x.id === r.line);
       if (r.result === "matched" && i && o) { setPop({ good: true, title: i.scanned >= i.needed ? "Picked" : `${i.scanned} of ${i.needed} picked`, name: i.name, code: i.sku, text: i.scanned < i.needed ? `Scan ${i.needed - i.scanned} more` : undefined }); if (picked(o) || (cam !== "all" && i.scanned >= i.needed)) setCam(""); }
       else if (r.result === "sample" && o) { setPop({ good: true, title: "Sample added", name: r.name, code, text: `${o.samples.length} of ${o.allowed} samples` }); if (o.samples.length >= o.allowed) setCam(""); }
-      else setPop({ good: false, code, name: r.name, ...(r.result === "too_many" ? { title: "Already picked", text: `This order needs only ${i?.needed}. Take the extra pack out.` } : r.result === "not_required" ? { title: "Not required", text: "This is not in the order. Please take it out." }
+      else setPop({ good: false, code, name: r.name, ...(r.result === "too_many" ? { title: "Already picked", text: `This order needs only ${i?.needed}. Take the extra pack out.` } : r.result === "not_required" ? noSku.length ? { title: "Could not check this pack", text: "Some products in this order have no SKU here yet, so this pack may still be correct. Don't take it out. Tell the admin." } : { title: "Not required", text: "This is not in the order. Please take it out." }
         : r.result === "sample_unknown" ? { title: "Not a product", text: "This barcode is not a product SKU in Shopify." } : r.result === "samples_full" ? { title: "No more samples", text: `This order gets only ${order.allowed}.` } : r.result === "not_ready" ? { title: "Scan the products first", text: "Samples come after every product is picked." } : { title: "Order already moved", text: "Someone else finished picking this order." }) });
     } catch (e) { setPop({ good: false, title: "Not counted", text: errorText(e) }); await fresh(); }
   }); };
@@ -115,7 +115,8 @@ function Picking({ order, setOrder, done }: { order: PickOrder; setOrder: (o: Pi
   const drop = (id: string) => run(async () => { try { setOrder((await api<{ order: PickOrder }>({ action: "pick_sample_remove", id: order.id, sample: id })).order); } catch (e) { setBad({ text: errorText(e), kind: "bad" }); } });
   return <><div className="row between"><div><h1>Order {order.no}</h1><p className="soft" role="status">{total - more} of {many(total, "pack")} picked. Order value ₹{order.total.toLocaleString("en-IN")}</p></div><button className="btn" onClick={() => done(null)}>Back to orders</button></div>
     <Msg n={bad} close={() => setBad(null)} />
-    {noSku.length > 0 && <div className="msg bad" role="alert"><div>{many(noSku.length, "product")} can&apos;t be scanned, because the SKU is missing in Shopify. Add it there, then press Check again.</div><button className="btn" disabled={busy} onClick={() => run(fresh)}>Check again</button></div>}
+    {denied && <div className="msg bad" role="alert"><div>Shopify is not letting this app read your products, so the SKUs here may be old or missing. The admin must add the read_products permission to the Shopify app, release it and approve it in the store.</div><button className="btn" disabled={busy} onClick={() => run(fresh)}>Check again</button></div>}
+    {!denied && noSku.length > 0 && <div className="msg bad" role="alert"><div>{many(noSku.length, "product")} can&apos;t be scanned, because the SKU is missing in Shopify. Add it there, then press Check again.</div><button className="btn" disabled={busy} onClick={() => run(fresh)}>Check again</button></div>}
     <Items order={order} onScan={(i) => setCam(i.id)} />
     {order.allowed > 0 && <section className="goods" aria-label="Samples"><div><h2>Samples: {order.samples.length} of {order.allowed}</h2><p className="soft">{ready ? "Scan any product as the sample." : "Scan all the products first."}</p></div>
       <ul>{order.samples.map((s) => <li key={s.id} className="full"><div><strong>{s.name || "Sample"}</strong><small>{s.code}</small></div><button className="link" disabled={busy} aria-label={`Remove sample ${s.name || s.code}`} onClick={() => drop(s.id)}>Remove</button><span className="mark">{TICK}</span></li>)}

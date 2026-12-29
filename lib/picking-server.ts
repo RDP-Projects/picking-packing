@@ -39,13 +39,13 @@ export function pickActions(db: () => SupabaseClient): Record<string, (b: Any, m
       if (!id) throw new Problem(`${no} is not printed, or marked as booked manually, in the booking app yet.`, 404);
       const old = await rpc<PickOrder | null>("pick_get", { p_order: id });
       if (old && old.state !== "picking") throw new Problem(old.state === "packing" ? `Order ${no} is already picked. It is in Packing.` : `Order ${no} is already packed.`);
-      const { state, total, items } = await orderToPick(id);
+      const { state, total, items, denied } = await orderToPick(id);
       if (state === "cancelled") throw new Problem(`Order ${no} is cancelled or refunded in Shopify. Do not pick it.`);
       if (state === "fulfilled") throw new Problem(`Order ${no} is already fulfilled in Shopify.`);
       if (!items.length) throw new Problem(`Order ${no} has no products to pick in Shopify.`);
       const order = await rpc<PickOrder>("pick_open", { p_staff: me.id, p_order: id, p_no: no, p_total: total, p_allowed: samplesFor(total), p_items: items });
       if (order.state !== "picking") throw new Problem(`Order ${no} was just picked by someone else. It is in Packing.`);
-      return { order };
+      return { order, denied };
     },
     async pick_get(b) { return { order: await load(b.id) }; },
     async pick_scan(b, me): Promise<ScanResult> {
