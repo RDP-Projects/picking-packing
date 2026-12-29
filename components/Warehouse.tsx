@@ -1,7 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/supabase";
-import type { Courier } from "@/lib/orders";
 import { left, picked, type PickItem, type PickLists, type PickOrder, type PickRow, type ScanResult } from "@/lib/picking";
 import { clock, dmy, errorText, isoDay, many, Modal, Msg, toTop, useAsk, useBusy, type Notice } from "./ui";
 import { Tabs } from "./Table";
@@ -16,16 +15,15 @@ async function sendScan(body: object) {
   for (let i = 0; ; i++) try { return await api<ScanResult>({ ...body, scan }); } catch (e) { if (i > 1 || !errorText(e).startsWith("Could not reach")) throw e; await new Promise((ok) => setTimeout(ok, 700)); }
 }
 
-export default function Warehouse({ admin, couriers, q }: { admin: boolean; couriers: Courier[]; q: string }) {
+export default function Warehouse({ admin, q }: { admin: boolean; q: string }) {
   const [tab, setTab] = useState("to_pick"), [lists, setLists] = useState<PickLists | null>(null), [notice, setNotice] = useState<Notice>(null), [order, setOrder] = useState<PickOrder | null>(null), [look, setLook] = useState<PickOrder | null>(null);
   const [sel, setSel] = useState<string[]>([]), leftBox = useRef<HTMLDialogElement>(null), [ask, askBox] = useAsk(), { busy, run } = useBusy();
-  const name = useMemo(() => { const m = new Map(couriers.map((c) => [c.id, c.name])); return (id: number) => m.get(id) ?? ""; }, [couriers]);
   const fail = useCallback((e: unknown) => { setNotice({ text: errorText(e), kind: "bad" }); toTop(); }, []);
   const load = useCallback(() => api<PickLists>({ action: "pick_lists" }).then((l) => { setLists(l); setSel((s) => s.filter((id) => l.rows.some((r) => r.id === id && r.state === "packing"))); }, (e) => { setLists((l) => l ?? { rows: [], left: [], note: "" }); fail(e); }), [fail]);
   useEffect(() => { void load(); const back = () => { if (document.visibilityState === "visible") void load(); }; document.addEventListener("visibilitychange", back); return () => document.removeEventListener("visibilitychange", back); }, [load]);
 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean), all = lists?.rows ?? [];
-  const of = (t: string) => all.filter((r) => (t === "to_pick" ? r.state === "to_pick" || r.state === "picking" : r.state === t) && words.every((w) => `${r.no} ${name(r.courier_id)}`.toLowerCase().includes(w.replace(/^#/, ""))));
+  const of = (t: string) => all.filter((r) => (t === "to_pick" ? r.state === "to_pick" || r.state === "picking" : r.state === t) && words.every((w) => `${r.no} ${r.courier}`.toLowerCase().includes(w.replace(/^#/, ""))));
   const rows = of(tab), chosen = of("packing").filter((r) => sel.includes(r.id));
   const go = (t: string) => { setTab(t); setSel([]); setNotice(null); };
 
@@ -52,12 +50,12 @@ export default function Warehouse({ admin, couriers, q }: { admin: boolean; cour
   return <><div className="row between"><h1>Pick and pack</h1><button className="btn" disabled={busy} onClick={() => run(load)}>Refresh</button></div>
     <Msg n={notice} close={() => setNotice(null)} />{lists?.note && <Msg n={{ text: lists.note, kind: "warn" }} />}
     <Tabs at={tab} set={go} list={[["to_pick", "Picking", of("to_pick").length], ["packing", "Packing", of("packing").length], ["fulfilment", "Packed", of("fulfilment").length]]} />
-    {tab === "to_pick" && <OpenOrder busy={busy} opened={(o) => { setNotice(null); setOrder(o); toTop(); }} rows={rows} name={name} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No printed orders are waiting to be picked."} />}
-    {tab === "packing" && <><p className="soft">Press and hold an order to select it. Tap an order to see what is inside.</p><Holding rows={rows} sel={sel} setSel={setSel} open={see} name={name} admin={admin} empty={!lists ? "Loading…" : words.length ? "No orders match." : "Nothing to pack yet. Orders come here when picking is finished."} />
+    {tab === "to_pick" && <OpenOrder busy={busy} opened={(o) => { setNotice(null); setOrder(o); toTop(); }} rows={rows} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No orders are waiting to be picked."} />}
+    {tab === "packing" && <><p className="soft">Press and hold an order to select it. Tap an order to see what is inside.</p><Holding rows={rows} sel={sel} setSel={setSel} open={see} admin={admin} empty={!lists ? "Loading…" : words.length ? "No orders match." : "Nothing to pack yet. Orders come here when picking is finished."} />
       {chosen.length > 0 && <div className="foot"><strong>{many(chosen.length, "order")} selected</strong><div className="row"><button className="btn" onClick={() => setSel([])}>Clear</button><button className="btn main" disabled={busy} onClick={() => pack(chosen)}>Finish packing</button></div></div>}</>}
-    {tab === "fulfilment" && <><p className="soft">Packed in the last 30 days, ready for fulfilment.</p><List rows={[...rows].reverse()} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No packed orders yet."} open={see} line={(r) => `${name(r.courier_id)}. Packed ${at(r.packed_at!)}${admin && r.packed_by ? ` by ${r.packed_by}` : ""}`} /></>}
-    {tab === "to_pick" && !!lists?.left.length && <button className="link" onClick={() => leftBox.current!.showModal()}>{many(lists.left.length, "printed order")} left out. See why</button>}
-    <Modal box={leftBox} title="Orders left out" line="These were printed, but don't need picking."><ul className="why">{lists?.left.map((l) => <li key={l.no}><strong>{l.no}</strong> {l.why}</li>)}</ul></Modal>{askBox}</>;
+    {tab === "fulfilment" && <><p className="soft">Packed in the last 30 days, ready for fulfilment.</p><List rows={[...rows].reverse()} empty={!lists ? "Loading…" : words.length ? "No orders match." : "No packed orders yet."} open={see} line={(r) => `${r.courier}. Packed ${at(r.packed_at!)}${admin && r.packed_by ? ` by ${r.packed_by}` : ""}`} /></>}
+    {tab === "to_pick" && !!lists?.left.length && <button className="link" onClick={() => leftBox.current!.showModal()}>{many(lists.left.length, "order")} left out. See why</button>}
+    <Modal box={leftBox} title="Orders left out" line="These were printed or booked, but don't need picking."><ul className="why">{lists?.left.map((l) => <li key={l.no}><strong>{l.no}</strong> {l.why}</li>)}</ul></Modal>{askBox}</>;
 }
 
 function List({ rows, open, line, empty }: { rows: PickRow[]; open: (r: PickRow) => void; line: (r: PickRow) => string; empty: string }) {
@@ -65,7 +63,7 @@ function List({ rows, open, line, empty }: { rows: PickRow[]; open: (r: PickRow)
   return <ul className="orders">{rows.map((r) => <li key={r.id}><button onClick={() => open(r)}><strong>{r.no}</strong><span>{line(r)}</span>{r.state === "picking" && <b className="part">{r.scanned} of {r.needed}</b>}</button></li>)}</ul>;
 }
 // Packing: press and hold to select, or use the tick box. Once one is selected, a tap selects the next.
-function Holding({ rows, sel, setSel, open, name, admin, empty }: { rows: PickRow[]; sel: string[]; setSel: (f: (s: string[]) => string[]) => void; open: (r: PickRow) => void; name: (id: number) => string; admin: boolean; empty: string }) {
+function Holding({ rows, sel, setSel, open, admin, empty }: { rows: PickRow[]; sel: string[]; setSel: (f: (s: string[]) => string[]) => void; open: (r: PickRow) => void; admin: boolean; empty: string }) {
   const timer = useRef(0), held = useRef(false), from = useRef([0, 0]);
   const flip = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id])), stop = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -73,15 +71,15 @@ function Holding({ rows, sel, setSel, open, name, admin, empty }: { rows: PickRo
   return <ul className="orders hold">{rows.map((r) => <li key={r.id} className={sel.includes(r.id) ? "on" : ""}><label><input type="checkbox" aria-label={`Select order ${r.no}`} checked={sel.includes(r.id)} onChange={() => flip(r.id)} /></label>
     <button onContextMenu={(e) => e.preventDefault()} onPointerDown={(e) => { if (e.button) return; held.current = false; from.current = [e.clientX, e.clientY]; stop(); timer.current = window.setTimeout(() => { held.current = true; try { navigator.vibrate?.(40); } catch { /* not on this phone */ } flip(r.id); }, 450); }}
       onPointerMove={(e) => { if (Math.hypot(e.clientX - from.current[0], e.clientY - from.current[1]) > 10) stop(); }} onPointerUp={stop} onPointerCancel={stop} onPointerLeave={stop} onClick={() => { stop(); if (held.current) { held.current = false; return; } if (sel.length) flip(r.id); else open(r); }}>
-      <strong>{r.no}</strong><span>{name(r.courier_id)}. {many(r.needed, "pack")}{r.samples > 0 && `, ${many(r.samples, "sample")}`}. Picked {r.picked_at && at(r.picked_at)}{admin && r.picked_by && ` by ${r.picked_by}`}</span></button></li>)}</ul>;
+      <strong>{r.no}</strong><span>{r.courier}. {many(r.needed, "pack")}{r.samples > 0 && `, ${many(r.samples, "sample")}`}. Picked {r.picked_at && at(r.picked_at)}{admin && r.picked_by && ` by ${r.picked_by}`}</span></button></li>)}</ul>;
 }
-function OpenOrder({ opened, rows, name, empty, busy: off }: { opened: (o: PickOrder) => void; rows: PickRow[]; name: (id: number) => string; empty: string; busy: boolean }) {
+function OpenOrder({ opened, rows, empty, busy: off }: { opened: (o: PickOrder) => void; rows: PickRow[]; empty: string; busy: boolean }) {
   const [cam, setCam] = useState(false), [pop, setPop] = useState<Shown | null>(null), { busy, run } = useBusy();
   const open = (no: string) => { if (off || pop) return; void run(async () => { try { const r = await api<{ order: PickOrder }>({ action: "pick_open", no }); setCam(false); opened(r.order); } catch (e) { setPop({ good: false, title: "Order not opened", text: errorText(e) }); } }); };
   useHandScanner(open);
   return <><section className="card start"><button className="btn main scanbtn" disabled={busy} onClick={() => setCam(true)}><CameraIcon />{busy ? "Opening…" : "Scan order barcode"}</button><TypeCode label="Or type the order ID" busy={busy} onCode={open} /></section>
-    <List rows={rows} empty={empty} open={(r) => open(r.no)} line={(r) => `${name(r.courier_id)}. Printed ${at(r.printed_at)}`} />
-    {cam && <Camera title="Scan the order barcode" line="It is on the courier label." paused={busy || !!pop} onCode={open} onClose={() => setCam(false)} />}{pop && <ScanPopup s={pop} close={() => setPop(null)} />}</>;
+    <List rows={rows} empty={empty} open={(r) => open(r.no)} line={(r) => `${r.courier}. ${r.by_hand ? "Booked manually" : "Printed"} ${at(r.ready_at)}`} />
+    {cam && <Camera title="Scan the order barcode" line="It is on the label printed from the booking app. For manually booked orders, tap the order or type its ID." paused={busy || !!pop} onCode={open} onClose={() => setCam(false)} />}{pop && <ScanPopup s={pop} close={() => setPop(null)} />}</>;
 }
 function Items({ order, onScan }: { order: PickOrder; onScan?: (i: PickItem) => void }) {
   return <section className="goods" aria-label="Products"><ul>{order.items.map((i) => <li key={i.id} className={i.sku ? colour(i) : "none"}>

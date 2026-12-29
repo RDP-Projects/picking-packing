@@ -35,17 +35,15 @@ export function pickActions(db: () => SupabaseClient): Record<string, (b: Any, m
     // Opens an order by the number in its barcode, with the products as they are in Shopify now.
     async pick_open(b, me) {
       const no = codeOf(b.no).replace(/^#/, "");
-      const { data, error } = await db().from("printed_orders").select("shopify_order_id, order_no").eq("is_reprint", false).eq("order_no", no).limit(1);
-      if (error) throw error;
-      const p = data[0];
-      if (!p) throw new Problem(`${no} is not a printed order. Scan the barcode on the courier label.`, 404);
-      const old = await rpc<PickOrder | null>("pick_get", { p_order: p.shopify_order_id });
+      const id = await rpc<string | null>("pick_find", { p_no: no });
+      if (!id) throw new Problem(`${no} is not printed, or marked as booked manually, in the booking app yet.`, 404);
+      const old = await rpc<PickOrder | null>("pick_get", { p_order: id });
       if (old && old.state !== "picking") throw new Problem(old.state === "packing" ? `Order ${no} is already picked. It is in Packing.` : `Order ${no} is already packed.`);
-      const { state, total, items } = await orderToPick(p.shopify_order_id);
+      const { state, total, items } = await orderToPick(id);
       if (state === "cancelled") throw new Problem(`Order ${no} is cancelled or refunded in Shopify. Do not pick it.`);
       if (state === "fulfilled") throw new Problem(`Order ${no} is already fulfilled in Shopify.`);
       if (!items.length) throw new Problem(`Order ${no} has no products to pick in Shopify.`);
-      const order = await rpc<PickOrder>("pick_open", { p_staff: me.id, p_order: p.shopify_order_id, p_no: p.order_no, p_total: total, p_allowed: samplesFor(total), p_items: items });
+      const order = await rpc<PickOrder>("pick_open", { p_staff: me.id, p_order: id, p_no: no, p_total: total, p_allowed: samplesFor(total), p_items: items });
       if (order.state !== "picking") throw new Problem(`Order ${no} was just picked by someone else. It is in Packing.`);
       return { order };
     },

@@ -1,7 +1,8 @@
 -- Picking and packing. Supabase > SQL Editor > New query > paste everything > Run. Run it once, after file 6.
+-- Use the SAME Supabase project as the booking app (Fulfillment): picking needs its logins, printed orders and manual bookings.
 begin;
 
--- 1. One row for each order that someone started picking. A printed order without a row here is still "to pick".
+-- 1. One row for each order that someone started picking. A printed or manually booked order without a row here is still "to pick".
 create table public.pick_orders (
   shopify_order_id text primary key,
   order_no         text not null,
@@ -72,23 +73,37 @@ create function public.pick_get(p_order text) returns jsonb language sql stable 
   from public.pick_orders o where o.shopify_order_id = p_order
 $$;
 
--- The three lists: to pick, packing and packed. Orders printed (or packed) in the last 30 days.
+-- Every order that can be picked: printed in the booking app, or marked there as booked manually
+create view public.pick_ready with (security_invoker = true) as
+  select p.shopify_order_id as id, p.order_no as no, c.name as courier, b.created_at as ready_at, false as by_hand
+    from public.printed_orders p join public.print_batches b on b.id = p.batch_id join public.couriers c on c.id = p.courier_id where not p.is_reprint
+  union all
+  select m.shopify_order_id, m.order_no, coalesce(m.service, 'Manual booking'), m.created_at, true
+    from public.manual_bookings m where not exists (select 1 from public.printed_orders p where p.shopify_order_id = m.shopify_order_id and not p.is_reprint);
+revoke all on public.pick_ready from anon, authenticated;
+grant select on public.pick_ready to service_role;
+
+-- The Shopify ID of the order with this number, or null when it is not printed or booked
+create function public.pick_find(p_no text) returns text language sql stable security definer set search_path = '' as $$
+  select id from public.pick_ready where no = p_no order by by_hand limit 1
+$$;
+
+-- The three lists: to pick, packing and packed. Orders printed, booked or packed in the last 30 days.
 create function public.pick_lists() returns jsonb language sql stable security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(to_jsonb(q) order by q.printed_at, q.no), '[]') from (
-    select p.shopify_order_id as id, p.order_no as no, p.courier_id, b.created_at as printed_at,
+  select coalesce(jsonb_agg(to_jsonb(q) order by q.ready_at, q.no), '[]') from (
+    select r.id, r.no, r.courier, r.ready_at, r.by_hand,
       coalesce(o.state, 'to_pick') as state, o.picked_at, o.packed_at, k.name as picked_by, s.name as packed_by,
-      coalesce((select sum(i.needed)  from public.pick_items i where i.order_id = o.shopify_order_id), 0) as needed,
-      coalesce((select sum(i.scanned) from public.pick_items i where i.order_id = o.shopify_order_id), 0) as scanned,
-      (select count(*) from public.pick_samples x where x.order_id = o.shopify_order_id) as samples
-    from public.printed_orders p
-    join public.print_batches b on b.id = p.batch_id
-    left join public.pick_orders o on o.shopify_order_id = p.shopify_order_id
+      coalesce((select sum(i.needed)  from public.pick_items i where i.order_id = r.id), 0) as needed,
+      coalesce((select sum(i.scanned) from public.pick_items i where i.order_id = r.id), 0) as scanned,
+      (select count(*) from public.pick_samples x where x.order_id = r.id) as samples
+    from public.pick_ready r
+    left join public.pick_orders o on o.shopify_order_id = r.id
     left join public.staff k on k.id = o.picked_by
     left join public.staff s on s.id = o.packed_by
-    where not p.is_reprint and case coalesce(o.state, 'to_pick')
+    where case coalesce(o.state, 'to_pick')
       when 'packing' then true
       when 'fulfilment' then o.packed_at > now() - interval '30 days'
-      else b.created_at > now() - interval '30 days' or o.state is not null end
+      else r.ready_at > now() - interval '30 days' or o.state is not null end
   ) q
 $$;
 
@@ -186,7 +201,7 @@ $$;
 
 do $$ declare f regprocedure; begin
   for f in select p.oid::regprocedure from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
-    and p.proname in ('pick_get','pick_lists','pick_open','pick_scan','pick_sample','pick_sample_remove','pick_finish','pick_restart','pack_finish') loop
+    and p.proname in ('pick_get','pick_find','pick_lists','pick_open','pick_scan','pick_sample','pick_sample_remove','pick_finish','pick_restart','pack_finish') loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to service_role', f);
   end loop;

@@ -10,7 +10,7 @@ export const samplesFor = (total: number) => SAMPLE_RULES.find((r) => total >= r
 
 export type PickItem = { id: string; name: string; sku: string; image: string; needed: number; scanned: number };
 export type PickOrder = { id: string; no: string; state: "picking" | "packing" | "fulfilment"; total: number; allowed: number; items: PickItem[]; samples: { id: string; code: string; name: string }[] };
-export type PickRow = { id: string; no: string; courier_id: number; printed_at: string; state: "to_pick" | PickOrder["state"]; picked_at: string | null; packed_at: string | null; picked_by: string; packed_by: string; needed: number; scanned: number; samples: number };
+export type PickRow = { id: string; no: string; courier: string; ready_at: string; by_hand: boolean; state: "to_pick" | PickOrder["state"]; picked_at: string | null; packed_at: string | null; picked_by: string; packed_by: string; needed: number; scanned: number; samples: number };
 export type PickLists = { rows: PickRow[]; left: { no: string; why: string }[]; note: string };
 export type ScanResult = { result: "matched" | "too_many" | "not_required" | "sample" | "sample_unknown" | "samples_full" | "not_ready" | "closed"; line?: string; name?: string; order?: PickOrder };
 export const left = (o: PickOrder) => o.items.reduce((n, i) => n + i.needed - i.scanned, 0);

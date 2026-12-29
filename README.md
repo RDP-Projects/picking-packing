@@ -1,4 +1,6 @@
-# Ramadevi Foods booking app
+# Ramadevi Foods picking and packing
+
+Built on the booking app. It must use the same Supabase project as the booking app, because it reads the logins, printed orders and manual bookings from there.
 
 Next.js app on Vercel, Supabase for logins and the printed list, Shopify for orders (read only).
 
