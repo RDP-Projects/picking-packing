@@ -96,3 +96,4 @@ dialog.scan.good path{stroke-dasharray:70;animation:tick .35s .1s ease-out backw
 @media(max-width:480px){nav{overflow-x:auto;justify-content:flex-start;scrollbar-width:none}nav button{padding:0 8px}}
 @media(prefers-reduced-motion:reduce){dialog.scan.good path{animation:none}.goods li{transition:none}}
 @media(min-width:721px){main>.tabs{align-self:flex-start}}
+@media(max-width:900px){header.nav>span:empty{display:none}}

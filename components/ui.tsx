@@ -1,6 +1,5 @@
 "use client";
 import { useCallback, useRef, useState } from "react";
-import { FIRST_DAY } from "@/lib/orders";
 export const many = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
 const ist = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", ...o });
@@ -14,23 +13,9 @@ export function Msg({ n, close }: { n: Notice; close?: () => void }) {
   if (!n) return null;
   return <div className={"msg " + (n.kind ?? "")} role={n.kind === "bad" ? "alert" : "status"}><div>{n.text}{n.link && <> <a href={n.link} target="_blank" rel="noreferrer">Open the PDF</a></>}{!!n.list?.length && <ul>{n.list.map((x) => <li key={x}>{x}</li>)}</ul>}</div>{close && <button aria-label="Close this message" onClick={close}>×</button>}</div>;
 }
-export function Fold({ title, line, open, onFlip, children }: { title: string; line?: string; open: boolean; onFlip: () => void; children: React.ReactNode }) {
-  return <section className="card fold"><div className="bar"><div style={{ flex: "1 1 0", minWidth: 0 }}><h2>{title}</h2>{line && <p className="soft">{line}</p>}</div><button className="btn" onClick={onFlip} aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${title}`}>{open ? "Collapse" : "Expand"}</button></div>{open && <div className="body">{children}</div>}</section>;
-}
-export const GroupBy = ({ on, set }: { on: boolean; set: (v: boolean) => void }) => <label className="chip"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />Group by courier</label>;
 export function useBusy() {
   const [busy, setBusy] = useState(false);
   return { busy, run: async (f: () => Promise<void>) => { if (busy) return; setBusy(true); try { await f(); } finally { setBusy(false); } } };
-}
-// The dates used on every page. Both days count, in Indian time.
-export const RANGES = [["any", "Any date"], ["today", "Today"], ["yesterday", "Yesterday"], ["week", "Last 7 days"], ["custom", "Custom dates"]] as const;
-export type Range = (typeof RANGES)[number][0];
-export const ago = (n: number) => isoDay(new Date(Date.now() - n * 864e5));
-export const days = (r: Range, from: string, to: string): [string, string] => (r === "any" ? [FIRST_DAY, ago(0)] : r === "today" ? [ago(0), ago(0)] : r === "yesterday" ? [ago(1), ago(1)] : r === "week" ? [ago(6), ago(0)] : [from, to]);
-export const dateError = (from: string, to: string) => (!from || !to ? "Choose both dates." : from > to ? "The From date must not be after the To date." : to > ago(0) ? "The To date is in the future." : "");
-export const timeError = (from: string, to: string) => (from && to && from >= to ? "The start time must be before the end time." : "");
-export function Dates({ from, to, setFrom, setTo, bad, min }: { min?: string; from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; bad: boolean }) {
-  return <><label className="side">From<input className="in" type="date" value={from} min={min} max={to || ago(0)} aria-invalid={bad} onChange={(e) => setFrom(e.target.value)} /></label><label className="side">To<input className="in" type="date" value={to} min={from} max={ago(0)} aria-invalid={bad} onChange={(e) => setTo(e.target.value)} /></label></>;
 }
 export const Parcels = () => <svg viewBox="0 0 320 190" aria-hidden="true" style={{ width: 290, maxWidth: "100%" }}>
   <path d="M20 176h284" stroke="#4d0325" strokeWidth="10" strokeLinecap="round" /><path d="M150 82l62-20 88 18v84l-86 12-64-16z" fill="#c98a3a" /><path d="M150 82l64 16v78l-64-16z" fill="#e2a951" /><path d="M214 98l86-18v84l-86 12z" fill="#b87a2d" /><path d="M150 82l62-20 88 18-86 18z" fill="#f2c477" /><path d="M178 73l22-7 88 17-24 5z" fill="#ffe3ab" opacity=".75" />

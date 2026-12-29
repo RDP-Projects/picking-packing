@@ -1,12 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { configured, supabase } from "@/lib/supabase";
-import type { Courier } from "@/lib/orders";
 import { Msg, Parcels, useBusy, type Notice } from "@/components/ui";
-import Booking from "@/components/Booking";
-import Printed from "@/components/Printed";
 import Users from "@/components/Users";
-import Pins from "@/components/Pins";
 import Warehouse from "@/components/Warehouse";
 
 type Me = { id: string; name: string; role: "admin" | "staff" };
@@ -38,7 +34,7 @@ export default function App() {
 
 function Login({ notice, setNotice, done }: { notice: Notice; setNotice: (n: Notice) => void; done: () => Promise<void> }) {
   const [email, setEmail] = useState(""), [pw, setPw] = useState(""), { busy, run } = useBusy();
-  return <main className="login"><section className="brand"><Logo /><div><Parcels /><h1 style={{ marginTop: 20 }}>Every order, labelled and on its way</h1><p style={{ marginTop: 8, color: "var(--yellow)" }}>Order booking for Ramadevi Foods</p></div></section>
+  return <main className="login"><section className="brand"><Logo /><div><Parcels /><h1 style={{ marginTop: 20 }}>Every order, picked and packed right</h1><p style={{ marginTop: 8, color: "var(--yellow)" }}>Picking and packing for Ramadevi Foods</p></div></section>
     <section className="form"><form onSubmit={(e) => { e.preventDefault(); void run(async () => { const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: pw }); if (error) setNotice({ text: error.status === 400 ? "Wrong email or password." : error.status === 429 ? "Too many tries. Wait a few minutes." : "Could not log in. Check your internet connection.", kind: "bad" }); else await done(); }); }}>
       <h2 style={{ fontSize: 24 }}>Log in</h2><Msg n={notice} /><label className="lab">Email<input className="in" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} /></label><label className="lab">Password<input className="in" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} /></label><button className="btn main" disabled={busy}>{busy ? "Logging in…" : "Log in"}</button><p className="soft">Forgot your password? Ask the admin to send you a new link.</p></form></section></main>;
 }
@@ -54,10 +50,7 @@ function SetPassword({ token, done, login }: { token: { hash: string; type: "inv
     <label className="lab">New password<input className="in" type="password" autoComplete="new-password" required minLength={8} value={a} onChange={(e) => setA(e.target.value)} /></label><label className="lab">Type it again<input className="in" type="password" autoComplete="new-password" required minLength={8} value={b} onChange={(e) => setB(e.target.value)} /></label><p className="soft">Use at least 8 characters.</p><button className="btn main" disabled={busy}>{busy ? "Saving…" : "Save and log in"}</button><button type="button" className="link" onClick={login}>Go to log in</button></form></main>;
 }
 function Inside({ me }: { me: Me }) {
-  const [tab, setTab] = useState<"booking" | "printed" | "pick" | "users" | "pins">(() => (location.hash === "#pick" ? "pick" : "booking")), [couriers, setCouriers] = useState<Courier[]>([]), [version, setVersion] = useState(0), [notice, setNotice] = useState<Notice>(null), [bad, setBad] = useState<Notice>(null), [qs, setQs] = useState<Record<string, string>>({}), clearSearch = useCallback(() => setQs((x) => ({ ...x, booking: "" })), []);   // each page keeps its own search
-  useEffect(() => { supabase.from("couriers").select("id,name").eq("active", true).order("id").then(({ data, error }) => { if (error) setBad({ text: "The courier list could not be loaded. Refresh the page.", kind: "bad" }); else setCouriers(data); }); }, []);
-  const admin = me.role === "admin", go = (t: typeof tab) => { setTab(t); setNotice(null); history.replaceState(null, "", t === "pick" ? "#pick" : location.pathname); };   // so a phone used for picking opens there again
-  return <div className="app"><header className="nav"><div className="brandname"><Logo /><strong>Ramadevi Foods</strong></div><nav aria-label="Main">{([["booking", "Booking"], ["printed", "Printed orders"], ["pick", "Pick and pack"], ...(admin ? [["pins", "Pin codes"], ["users", "Users"]] : [])] as [typeof tab, string][]).map(([k, l]) => <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => go(k)}>{l}</button>)}</nav><div className="me">{tab !== "pins" && <input className="in find" type="search" aria-label="Search this page" placeholder={tab === "users" ? "Search users" : "Search orders"} value={qs[tab] ?? ""} onChange={(e) => setQs({ ...qs, [tab]: e.target.value })} />}<span className="who">{me.name}</span><button className="out" onClick={() => supabase.auth.signOut({ scope: "local" })}>Log out</button></div></header>
-    <main className="page"><Msg n={bad} /><div className="stack" hidden={tab !== "booking"}><Booking couriers={couriers} q={qs.booking ?? ""} clearSearch={clearSearch} onPrinted={(n) => { setNotice(n); setVersion((v) => v + 1); setTab("printed"); setQs({}); }} /></div>
-      {tab === "printed" && <Printed admin={admin} couriers={couriers} version={version} q={qs.printed ?? ""} notice={notice} setNotice={setNotice} />}{tab === "pick" && <Warehouse admin={admin} q={qs.pick ?? ""} />}{tab === "pins" && admin && <Pins couriers={couriers} />}{tab === "users" && admin && <Users me={me.id} q={qs.users ?? ""} />}</main></div>;
+  const [tab, setTab] = useState<"pick" | "users">("pick"), [qs, setQs] = useState<Record<string, string>>({}), admin = me.role === "admin";   // each page keeps its own search
+  return <div className="app"><header className="nav"><div className="brandname"><Logo /><strong>Ramadevi Foods</strong></div>{admin ? <nav aria-label="Main">{([["pick", "Pick and pack"], ["users", "Users"]] as const).map(([k, l]) => <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)}>{l}</button>)}</nav> : <span />}<div className="me"><input className="in find" type="search" aria-label="Search this page" placeholder={tab === "users" ? "Search users" : "Search orders"} value={qs[tab] ?? ""} onChange={(e) => setQs({ ...qs, [tab]: e.target.value })} /><span className="who">{me.name}</span><button className="out" onClick={() => supabase.auth.signOut({ scope: "local" })}>Log out</button></div></header>
+    <main className="page">{tab === "users" && admin ? <Users me={me.id} q={qs.users ?? ""} /> : <Warehouse admin={admin} q={qs.pick ?? ""} />}</main></div>;
 }
