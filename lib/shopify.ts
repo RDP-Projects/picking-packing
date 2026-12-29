@@ -1,5 +1,6 @@
 // Talks to Shopify. It only reads orders and never changes anything there. Runs on the server only.
 import { plain } from "./text";
+import { ANY, isFreeSample } from "./picking";
 
 const VERSION = "2026-10";
 export class Problem extends Error { constructor(message: string, public status = 400) { super(message); } }
@@ -75,7 +76,7 @@ export async function orderToPick(id: string) {
   for (const l of o?.lineItems.nodes ?? []) {
     const needed = part ? Math.min(l.unfulfilledQuantity, l.currentQuantity) : l.currentQuantity;   // removed and already sent products are not picked
     if (needed < 1 || l.isGiftCard || (!l.requiresShipping && /^tip$/i.test(l.name))) continue;
-    items.push({ id: l.id as string, name: plain(l.name), sku: plain(l.variant ? l.variant.sku : l.sku), image: String(l.image?.url ?? ""), needed: needed as number });
+    items.push({ id: l.id as string, name: plain(l.name), sku: isFreeSample(l.name) ? ANY : plain(l.variant ? l.variant.sku : l.sku), image: String(l.image?.url ?? ""), needed: needed as number });
   }
   return { state: liveState(o), total: Number(o?.currentTotalPriceSet.shopMoney.amount ?? 0), items, denied: !all };   // denied: read_products is missing, so these are the old SKUs
 }

@@ -1,7 +1,7 @@
 // The server side of picking and packing. The rules (never count too many, never finish early) are kept by the database: supabase/7-picking.sql.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { orderStates, orderToPick, productBySku, Problem } from "./shopify";
-import { picked, samplesFor, type PickLists, type PickOrder, type PickRow, type ScanResult } from "./picking";
+import { ANY, picked, samplesFor, sampleTurn, type PickLists, type PickOrder, type PickRow, type ScanResult } from "./picking";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -49,13 +49,17 @@ export function pickActions(db: () => SupabaseClient): Record<string, (b: Any, m
     },
     async pick_get(b) { return { order: await load(b.id) }; },
     async pick_scan(b, me): Promise<ScanResult> {
-      const code = codeOf(b.code), r = await rpc<ScanResult>("pick_scan", { p_staff: me.id, p_order: String(b.id), p_scan: uuid(b.scan), p_code: code });
+      const code = codeOf(b.code), scan = uuid(b.scan), o = await load(b.id), free = sampleTurn(o) && o.items.some((i) => i.sku === ANY && i.scanned < i.needed);
+      if (code === ANY) throw new Problem("That barcode could not be read. Scan again.");
+      if (free && code === o.no) return { result: "order_barcode", order: o };
+      const r = await rpc<ScanResult>("pick_scan", { p_staff: me.id, p_order: o.id, p_scan: scan, p_code: free ? ANY : code });
+      if (free) { const { error } = await db().from("pick_scans").update({ code }).eq("id", scan); if (error) console.error(error); }   // keep what was really scanned
       return { ...r, name: r.result === "not_required" ? ((await productBySku(code).catch(() => null))?.name ?? "") : r.order?.items.find((i) => i.id === r.line)?.name };
     },
     async pick_sample(b, me): Promise<ScanResult> {
       const code = codeOf(b.code), order = await load(b.id), here = order.items.find((i) => i.sku.toUpperCase() === code.toUpperCase());
-      const p = here ? { name: here.name } : await productBySku(code);     // null: Shopify has no such SKU. An empty name: Shopify did not let us look.
-      if (!p || code === order.no) return { result: "sample_unknown", order };
+      if (code === order.no) return { result: "order_barcode", order };
+      const p = { name: here?.name ?? (await productBySku(code).catch(() => null))?.name ?? "" };     // any barcode is accepted; the name is shown when Shopify knows it
       return { ...(await rpc<ScanResult>("pick_sample", { p_staff: me.id, p_order: order.id, p_scan: uuid(b.scan), p_code: code, p_name: p.name })), name: p.name };
     },
     async pick_sample_remove(b) { return { order: await rpc<PickOrder>("pick_sample_remove", { p_order: String(b.id), p_sample: uuid(b.sample) }) }; },

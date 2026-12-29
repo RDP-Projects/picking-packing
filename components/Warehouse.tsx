@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/supabase";
-import { left, picked, type PickItem, type PickLists, type PickOrder, type PickRow, type ScanResult } from "@/lib/picking";
+import { ANY, left, picked, sampleTurn, type PickItem, type PickLists, type PickOrder, type PickRow, type ScanResult } from "@/lib/picking";
 import { clock, dmy, errorText, isoDay, many, Modal, Msg, toTop, useAsk, useBusy, type Notice } from "./ui";
 import { Tabs } from "./Table";
 import { Camera, CameraIcon, ScanPopup, TypeCode, useHandScanner, type Shown } from "./Scanner";
@@ -82,11 +82,12 @@ function OpenOrder({ opened, rows, empty, busy: off }: { opened: (o: PickOrder, 
     {cam && <Camera title="Scan the order barcode" line="It is on the label printed from the booking app. For manually booked orders, tap the order or type its ID." paused={busy || !!pop} onCode={open} onClose={() => setCam(false)} />}{pop && <ScanPopup s={pop} close={() => setPop(null)} />}</>;
 }
 function Items({ order, onScan }: { order: PickOrder; onScan?: (i: PickItem) => void }) {
+  const turn = sampleTurn(order);
   return <section className="goods" aria-label="Products"><ul>{order.items.map((i) => <li key={i.id} className={i.sku ? colour(i) : "none"}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    {i.image ? <img src={i.image} alt="" loading="lazy" /> : null}<div><strong>{i.name}</strong><small>{i.sku || "No SKU"}</small></div>
+    {i.image ? <img src={i.image} alt="" loading="lazy" /> : null}<div><strong>{i.name}</strong><small>{i.sku === ANY ? (turn || !onScan ? "Any product" : "Any product, after the others are picked") : i.sku || "No SKU"}</small></div>
     <span className="qty" aria-label={`${i.scanned} of ${i.needed} scanned`}>{i.scanned}/{i.needed}</span>
-    {i.sku && i.scanned >= i.needed ? <span className="mark" title="Picked">{TICK}</span> : onScan && i.sku ? <button className="btn cambtn" aria-label={`Scan ${i.name}`} onClick={() => onScan(i)}><CameraIcon /></button> : null}</li>)}</ul></section>;
+    {i.sku && i.scanned >= i.needed ? <span className="mark" title="Picked">{TICK}</span> : onScan && i.sku ? <button className="btn cambtn" disabled={i.sku === ANY && !turn} aria-label={`Scan ${i.name}`} onClick={() => onScan(i)}><CameraIcon /></button> : null}</li>)}</ul></section>;
 }
 
 function Picking({ order, setOrder, denied, setDenied, done }: { order: PickOrder; setOrder: (o: PickOrder) => void; denied: boolean; setDenied: (v: boolean) => void; done: (n: Notice) => void }) {
@@ -100,10 +101,10 @@ function Picking({ order, setOrder, denied, setDenied, done }: { order: PickOrde
       const sample = ready && space > 0, r = await sendScan({ action: sample ? "pick_sample" : "pick_scan", id: order.id, code }), o = r.order;
       if (o) setOrder(o);
       const i = o?.items.find((x) => x.id === r.line);
-      if (r.result === "matched" && i && o) { setPop({ good: true, title: i.scanned >= i.needed ? "Picked" : `${i.scanned} of ${i.needed} picked`, name: i.name, code: i.sku, text: i.scanned < i.needed ? `Scan ${i.needed - i.scanned} more` : undefined }); if (picked(o) || (cam !== "all" && i.scanned >= i.needed)) setCam(""); }
+      if (r.result === "matched" && i && o) { setPop({ good: true, title: i.scanned >= i.needed ? (i.sku === ANY ? "Sample added" : "Picked") : `${i.scanned} of ${i.needed} picked`, name: i.name, code: i.sku === ANY ? code : i.sku, text: i.scanned < i.needed ? `Scan ${i.needed - i.scanned} more` : undefined }); if (picked(o) || (cam !== "all" && i.scanned >= i.needed)) setCam(""); }
       else if (r.result === "sample" && o) { setPop({ good: true, title: "Sample added", name: r.name, code, text: `${o.samples.length} of ${o.allowed} samples` }); if (o.samples.length >= o.allowed) setCam(""); }
       else setPop({ good: false, code, name: r.name, ...(r.result === "too_many" ? { title: "Already picked", text: `This order needs only ${i?.needed}. Take the extra pack out.` } : r.result === "not_required" ? noSku.length ? { title: "Could not check this pack", text: "Some products in this order have no SKU here yet, so this pack may still be correct. Don't take it out. Tell the admin." } : { title: "Not required", text: "This is not in the order. Please take it out." }
-        : r.result === "sample_unknown" ? { title: "Not a product", text: "This barcode is not a product SKU in Shopify." } : r.result === "samples_full" ? { title: "No more samples", text: `This order gets only ${order.allowed}.` } : r.result === "not_ready" ? { title: "Scan the products first", text: "Samples come after every product is picked." } : { title: "Order already moved", text: "Someone else finished picking this order." }) });
+        : r.result === "order_barcode" ? { title: "This is the order barcode", text: "Scan the barcode on the sample pack." } : r.result === "samples_full" ? { title: "No more samples", text: `This order gets only ${order.allowed}.` } : r.result === "not_ready" ? { title: "Scan the products first", text: "Samples come after every product is picked." } : { title: "Order already moved", text: "Someone else finished picking this order." }) });
     } catch (e) { setPop({ good: false, title: "Not counted", text: errorText(e) }); await fresh(); }
   }); };
   useHandScanner(scan);
@@ -124,6 +125,6 @@ function Picking({ order, setOrder, denied, setDenied, done }: { order: PickOrde
     {(!ready || space > 0) && <TypeCode label={ready ? "Or type the sample SKU" : "Or type the SKU"} busy={busy} onCode={scan} />}
     {(total > more || order.samples.length > 0) && <button className="link" disabled={busy} onClick={restart}>Start this order again</button>}
     <div className="foot"><strong>{!ready ? (more ? `${many(more, "pack")} left` : "SKU missing") : space > 0 ? `${many(space, "sample")} can be added` : "Everything is picked"}</strong><div className="row">{(more > 0 || (ready && space > 0)) && <button className="btn" onClick={() => setCam("all")}><CameraIcon />{ready ? "Scan sample" : "Scan"}</button>}<button className="btn main" disabled={!ready || busy} onClick={finish}>Finish picking</button></div></div>
-    {cam && <Camera title={ready ? "Scan a sample" : one ? one.name : "Scan the products"} line={ready ? `${order.samples.length} of ${order.allowed} samples` : one ? `${one.sku}. ${one.scanned} of ${one.needed} picked` : `${total - more} of ${total} picked`} paused={busy || !!pop} onCode={scan} onClose={() => setCam("")} />}
+    {cam && <Camera title={ready ? "Scan a sample" : one ? one.name : "Scan the products"} line={ready ? `${order.samples.length} of ${order.allowed} samples` : one ? `${one.sku === ANY ? "Any product" : one.sku}. ${one.scanned} of ${one.needed} picked` : `${total - more} of ${total} picked`} paused={busy || !!pop} onCode={scan} onClose={() => setCam("")} />}
     {pop && <ScanPopup s={pop} close={() => setPop(null)} />}{askBox}</>;
 }
