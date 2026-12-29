@@ -1,12 +1,12 @@
 // Picking and packing. Shared by the browser and the server.
 
-// How many samples an order may get: "more than this many rupees" and the number of samples. The first line that fits is used.
-export const SAMPLE_RULES: { above: number; samples: number }[] = [
-  { above: 1000, samples: 3 },
-  { above: 800, samples: 2 },
-  { above: 400, samples: 1 },
+// How many samples an order may get: the order value it starts from, in rupees, and the number of samples. The first line that fits is used.
+export const SAMPLE_RULES: { from: number; samples: number }[] = [
+  { from: 1000, samples: 3 },
+  { from: 800, samples: 2 },
+  { from: 400, samples: 1 },
 ];
-export const samplesFor = (total: number) => SAMPLE_RULES.find((r) => total > r.above)?.samples ?? 0;
+export const samplesFor = (total: number) => SAMPLE_RULES.find((r) => total >= r.from)?.samples ?? 0;
 
 export type PickItem = { id: string; name: string; sku: string; image: string; needed: number; scanned: number };
 export type PickOrder = { id: string; no: string; state: "picking" | "packing" | "fulfilment"; total: number; allowed: number; items: PickItem[]; samples: { id: string; code: string; name: string }[] };
